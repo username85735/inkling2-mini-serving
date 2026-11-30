@@ -1,6 +1,8 @@
-"""Comparison chart. usage: python compare_chart.py OUT.png   (INTER_DIR: a folder with the Inter font)
+"""Comparison chart. usage: python compare_chart.py OUT.png [note]   (INTER_DIR: a folder with the Inter font)
 
-227 and 387 are measured. The others are quoted from Unsloth's documentation, read 2026-11-28, not reproduced.
+227 and 387 are measured. The others are quoted, not reproduced, with other prompts and precision:
+Unsloth's documentation (read 2026-11-30) and the Hugging Face blog post of 2026-11-25 (SGLang, vLLM).
+With "note", the conditions are printed under the chart.
 """
 import os
 import sys
@@ -10,7 +12,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager as fm
-from matplotlib.patches import Patch, PathPatch
+from matplotlib.patches import PathPatch
 from matplotlib.path import Path
 
 for w in ("Regular", "Medium", "SemiBold", "Bold"):
@@ -18,24 +20,29 @@ for w in ("Regular", "Medium", "SemiBold", "Bold"):
     if os.path.exists(p):
         fm.fontManager.addfont(p)
 plt.rcParams["font.family"] = ["Inter", "DejaVu Sans"]
-INK, INK2, MUTED, GRID, AXIS = "#0b0b0b", "#52514e", "#6f6e69", "#e6e5e0", "#b5b3aa"
-COL = {"llama.cpp (quoted)": "#cfcec8", "Unsloth (quoted)": "#9c9b95", "This stack (measured)": "#4f8edb"}
-GROUPS = [("RTX PRO 6000", "this stack: temp. 1.0*", (81.35, 125.24, 227)), ("NVIDIA B200", "this stack: greedy*", (68.00, 117.3, 387))]
+INK, INK2, MUTED, AXIS, GREY, BLUE, BG = "#0b0b0b", "#52514e", "#6f6e69", "#b5b3aa", "#dddcd6", "#3a80e0", "#ffffff"
+NOTE = len(sys.argv) > 2
+# name, center, bars: (system, tokens per second, drafter)
+GROUPS = [("RTX PRO 6000", 2.0, (("llama.cpp", 81.35, "not\nstated"), ("Unsloth", 125.24, "probably\noff"), ("SGLang", 166.6, "drafter\non"),
+                                 ("vLLM", 190.6, "drafter\non"), ("This stack", 227, "drafter\non"))),
+          ("NVIDIA B200", 6.75, (("llama.cpp", 68.00, "not\nstated"), ("Unsloth", 117.3, "drafter\non"), ("This stack", 387, "drafter\non")))]
 
-fig = plt.figure(figsize=(5.0, 5.1), dpi=260, facecolor="white")
-ax = fig.add_axes([0.105, 0.155, 0.865, 0.625], facecolor="white")
+fig = plt.figure(figsize=(5.4, 6.75 if NOTE else 6.1), dpi=240, facecolor=BG)
+ax = fig.add_axes([0.035, 0.265 if NOTE else 0.2, 0.93, 0.6 if NOTE else 0.655], facecolor=BG)
 for s in ("top", "right", "left"):
     ax.spines[s].set_visible(False)
 ax.spines["bottom"].set_color(AXIS)
-ax.grid(axis="y", color=GRID, lw=0.8, zorder=0)
-ax.tick_params(axis="y", labelsize=10.5, colors=MUTED, length=0)
-ax.tick_params(axis="x", length=0)
-W = 0.27
-R_PX = 15  # corner radius at the rounded (top) end, in output pixels
+ax.set_xticks([])
+ax.set_yticks([])
+W, R_PX = 0.88, 14  # bar width; corner radius at the rounded (top) end, in output pixels
+ax.set_xlim(-0.55, 8.3)
+ax.set_ylim(0, 412)
+H = fig.get_size_inches()[1] * 72 * ax.get_position().height  # plot height in points
+pt = lambda n: n * 412 / H  # points to data units
 
 
-def column(ax, x, v, color):
-    """A bar with rounded top corners, square at the baseline; same radius in pixels both ways."""
+def column(x, v, color):
+    """A bar with rounded top corners, square at the zero baseline; same radius in pixels both ways."""
     px = ax.transData.transform([(0, 0), (1, 1)])
     rx, ry = R_PX / (px[1][0] - px[0][0]), R_PX / (px[1][1] - px[0][1])
     a, b, K = x - W / 2, x + W / 2, 0.5523
@@ -45,26 +52,25 @@ def column(ax, x, v, color):
     ax.add_patch(PathPatch(Path(pts, [M, L, C, C, C, L, C, C, C, L, Z]), facecolor=color, lw=0, zorder=3))
 
 
-BOX = dict(facecolor="white", edgecolor="none", pad=0.8)
-ax.set_xlim(-0.5, 1.56)
-ax.set_ylim(0, 462)
-for g, (name, sub, vals) in enumerate(GROUPS):
-    for k, (v, c) in enumerate(zip(vals, COL.values())):
-        x = g + (k - 1) * (W + 0.02)
-        column(ax, x, v, c)
-        mine = k == 2
-        ax.text(x, v + 6, f"{v:.0f}", ha="center", va="bottom", fontsize=13.5 if mine else 12,
-                fontweight="bold" if mine else "normal", color=INK if mine else INK2, zorder=4, bbox=BOX)
-        if mine:
-            ax.text(x, v + 38, f"{vals[2] / vals[1]:.1f}× Unsloth", ha="center", va="bottom", fontsize=11.5, color=INK2, zorder=4, bbox=BOX)
-    ax.text(g, -13, name, ha="center", va="top", fontsize=13, fontweight="semibold", color=INK)
-    ax.text(g, -43, sub, ha="center", va="top", fontsize=10.5, color=MUTED)
-ax.set_xticks([])
-ax.set_yticks([0, 100, 200, 300, 400])
-fig.text(0.03, 0.935, "Inkling 2 Mini, one request", fontsize=17, fontweight="bold", color=INK)
-fig.text(0.03, 0.888, "Output tokens per second. Higher is faster.", fontsize=11.5, color=INK2)
-fig.legend(handles=[Patch(color=c, label=n) for n, c in COL.items()], loc="upper left", bbox_to_anchor=(0.015, 0.875), ncol=3,
-           frameon=False, fontsize=10, handlelength=0.9, handleheight=0.9, handletextpad=0.45, columnspacing=1.1, labelcolor=INK2)
-fig.text(0.03, 0.012, "* Conditions differ between systems: see the caption.", fontsize=9, color=MUTED)
-fig.savefig(sys.argv[1], facecolor="white")
-print("ok", sys.argv[1])
+for name, center, bars in GROUPS:
+    for k, (system, v, state) in enumerate(bars):
+        x, mine = center + k - (len(bars) - 1) / 2, system == "This stack"
+        column(x, v, BLUE if mine else GREY)
+        ax.text(x, v + pt(4), f"{v:.0f}", ha="center", va="bottom", fontsize=17 if mine else 11.5,
+                fontweight="bold" if mine else "normal", color=INK if mine else INK2, zorder=4)
+        ax.text(x, -pt(13), system, ha="center", va="baseline", fontsize=7.9, fontweight="bold" if mine else "normal", color=INK if mine else INK2)
+        for i, word in enumerate(state.split("\n")):
+            ax.text(x, -pt(25 + 9 * i), word, ha="center", va="baseline", fontsize=6.9, color=MUTED)
+    ax.text(center, -pt(58), name, ha="center", va="baseline", fontsize=13.5, fontweight="semibold", color=INK)
+top = 1 - 0.2 / fig.get_size_inches()[1]
+fig.text(0.035, top, "Inkling 2 Mini, one request", fontsize=19, fontweight="bold", color=INK, va="top")
+fig.text(0.035, top - 0.39 / fig.get_size_inches()[1], "Output tokens per second. Blue measured, grey quoted.", fontsize=11, color=INK2, va="top")
+if NOTE:
+    fig.text(0.035, 0.028, "Drafter use is under each bar. Quoted figures were not reproduced; prompts and precision differ.\n"
+             "llama.cpp, Unsloth: Unsloth's documentation, 4-bit. SGLang, vLLM: Hugging Face blog, Nov 25.\n"
+             "RTX: temperature 1.0 for SGLang, vLLM and this stack. B200: greedy for Unsloth and this stack.\n"
+             "Not stated for the rest. On the RTX card this stack runs part of the model at 8 bits.", fontsize=6.9, color=MUTED, linespacing=1.45)
+else:
+    fig.text(0.035, 0.022, "Drafter use is under each bar. Other conditions differ: see the caption.", fontsize=8, color=MUTED)
+fig.savefig(sys.argv[1], facecolor=BG)
+print("ok")
